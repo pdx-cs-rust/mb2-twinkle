@@ -4,6 +4,7 @@
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
+use heapless::vec::Vec;
 use microbit_bsp::{Microbit, display::{Brightness, Frame}};
 use {defmt_rtt as _, panic_probe as _};
 
@@ -23,19 +24,41 @@ async fn delay(units: u64) {
 
 fn set_pixel(index: usize, on: bool) {
     let mask = 1u32 << index;
-    if on { PIXELS.fetch_or(mask, Relaxed); }
-    else { PIXELS.fetch_and(!mask, Relaxed); }
+    let _ = match on {
+        true => PIXELS.fetch_or(mask, Relaxed),
+        false => PIXELS.fetch_and(!mask, Relaxed),
+    };
+}
+
+fn letter_code(letter: u8) -> Vec<bool, 4> {
+    let mut result = Vec::new();
+    let index = (letter - b'A') as usize;
+    let code: &[u8] = MORSE.get(index).unwrap();
+    for &c in code {
+        match c {
+            b'-' => result.push(true).unwrap(),
+            b'.' => result.push(false).unwrap(),
+            _ => panic!("unknown code symbol"),
+        }
+    }
+    result
 }
 
 #[embassy_executor::task(pool_size = 25)]
 async fn blink(index: usize, letter: u8) {
-    if letter == b' ' { return; }
-    let code = MORSE[(letter - b'A') as usize];
+    let code = letter_code(letter);
     Timer::after_millis((index as u64 * 137) % 1700).await;
     loop {
-        for &symbol in code {
+        for &symbol in &code {
+            // symbol time.
             set_pixel(index, true);
-            delay(if symbol == b'.' { 1 } else { 3 }).await;
+            let ticks = match symbol {
+                true => 3,
+                false => 1,
+            };
+            delay(ticks).await;
+
+            // inter-symbol gap.
             set_pixel(index, false);
             delay(1).await;
         }
