@@ -8,10 +8,10 @@ use microbit_bsp::{Microbit, display::Brightness};
 use {defmt_rtt as _, panic_probe as _};
 
 /// Length of a tick in milliseconds.
-const UNIT: u64 = 150;
+const UNIT: u64 = 28;
 
 /// Time between display row refreshes.
-const REFRESH_INTERVAL: Duration = Duration::from_micros(500);
+const REFRESH_INTERVAL: Duration = Duration::from_millis(4);
 
 /// Hardcoded ASCII message.
 const MESSAGE: [&[u8; 5]; 5] = [
@@ -43,10 +43,10 @@ struct Timings {
 }
 
 const TIMINGS: Timings = Timings {
-    dash_ticks: 3,
-    dot_ticks: 1,
-    intermark_ticks: 1,
-    interletter_ticks: 3,
+    dash_ticks: 30,
+    dot_ticks: 10,
+    intermark_ticks: 10,
+    interletter_ticks: 30,
 };
 
 /// State of the [Symbol] state machine.
@@ -54,11 +54,11 @@ const TIMINGS: Timings = Timings {
 enum SymbolState {
     /// Emitting a mark or space.
     #[default]
-    MARK,
+    Mark,
     /// Waiting for the next mark.
-    INTERMARK,
+    Intermark,
     /// Waiting for the next letter.
-    INTERLETTER, 
+    Interletter, 
 }
 use SymbolState::*;
 
@@ -100,7 +100,7 @@ impl Symbol {
             })
             .collect();
         let tick = mark_ticks(code[0]);
-        Symbol { code, index: 0, tick, state: MARK }
+        Symbol { code, index: 0, tick, state: Mark }
     }
 
     /// Advance this symbol by 1 tick. Return the pixel
@@ -109,22 +109,22 @@ impl Symbol {
         // Must change state.
         if self.tick == 0 {
             match self.state {
-                MARK => {
+                Mark => {
                     self.index += 1;
                     if self.index >= self.code.len() {
-                        self.state = INTERLETTER;
+                        self.state = Interletter;
                         self.tick = TIMINGS.interletter_ticks;
                     } else {
-                        self.state = INTERMARK;
+                        self.state = Intermark;
                         self.tick = TIMINGS.intermark_ticks;
                     }
                 }
-                INTERMARK => {
-                    self.state = MARK;
+                Intermark => {
+                    self.state = Mark;
                     self.tick = mark_ticks(self.code[self.index]);
                 }
-                INTERLETTER => {
-                    self.state = MARK;
+                Interletter => {
+                    self.state = Mark;
                     self.index = 0;
                     self.tick =  mark_ticks(self.code[0]);
                 }
@@ -133,11 +133,10 @@ impl Symbol {
 
         // Consume this tick, including when entering a new state.
         self.tick -= 1;
-        let pixel = match self.state {
-            MARK => true,
-            INTERMARK | INTERLETTER => false,
-        };
-        pixel
+        match self.state {
+            Mark => true,
+            Intermark | Interletter => false,
+        }
     }
 }
 
@@ -153,22 +152,25 @@ fn main() -> ! {
         })
     });
 
-    let mut next_tick = Instant::now();
     loop {
-        next_tick += Duration::from_millis(UNIT);
-        for r in 0..5 {
-            for c in 0..5 {
-                let b = symbols[r][c].advance();
+        // Calculate time of next frame change.
+        let next_tick = Instant::now() + Duration::from_millis(UNIT);
+
+        // Update frame image.
+        for (r, row) in symbols.iter_mut().enumerate() {
+            for (c, symbol) in row.iter_mut().enumerate() {
+                let b = symbol.advance();
                 match b {
                     true => display.on(r, c),
                     false => display.off(r, c),
                 }
             }
         }
+
+        // Refresh rows of the display until ready for next.
         while Instant::now() < next_tick {
             display.render();
-            let remaining = next_tick.saturating_duration_since(Instant::now());
-            embassy_time::block_for(remaining.min(REFRESH_INTERVAL));
+            embassy_time::block_for(REFRESH_INTERVAL);
         }
     }
 }
