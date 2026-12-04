@@ -2,6 +2,7 @@
 #![no_main]
 
 use cortex_m_rt::entry;
+use embassy_nrf::{mode::Mode, rng::{Instance, Rng}};
 use embassy_time::{Duration, Instant};
 use heapless::vec::Vec;
 use microbit_bsp::{Microbit, display::Brightness};
@@ -50,10 +51,11 @@ const TIMINGS: Timings = Timings {
 };
 
 /// State of the [Symbol] state machine.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 enum SymbolState {
+    /// Waiting to start up.
+    Init,
     /// Emitting a mark or space.
-    #[default]
     Mark,
     /// Waiting for the next mark.
     Intermark,
@@ -64,7 +66,6 @@ use SymbolState::*;
 
 /// A Morse Code symbol with associated blink state.
 /// There is a state machine here.
-#[derive(Default)]
 struct Symbol {
     /// The code: `false` for dot, `true` for dash.
     code: Vec<bool, 4>,
@@ -87,7 +88,7 @@ const fn mark_ticks(b: bool) -> usize {
 
 impl Symbol {
     /// Make a new symbol for the given letter.
-    fn new(letter: u8) -> Self {
+    fn new<T: Instance, M: Mode>(rng: &mut Rng<T, M>, letter: u8) -> Self {
         let letter_index = (letter - b'A') as usize;
         let code: Vec<bool, 4> = MORSE[letter_index]
             .iter()
@@ -99,8 +100,9 @@ impl Symbol {
                 }
             })
             .collect();
-        let tick = mark_ticks(code[0]);
-        Symbol { code, index: 0, tick, state: Mark }
+        let u = rng.blocking_next_u32();
+        let tick = (u as usize) % (10 * UNIT as usize);
+        Symbol { code, index: 0, tick, state: Init }
     }
 
     /// Advance this symbol by 1 tick. Return the pixel
@@ -109,6 +111,10 @@ impl Symbol {
         // Must change state.
         if self.tick == 0 {
             match self.state {
+                Init => {
+                    self.state = Mark;
+                    self.tick = mark_ticks(self.code[0]);
+                }
                 Mark => {
                     self.index += 1;
                     if self.index >= self.code.len() {
@@ -135,7 +141,7 @@ impl Symbol {
         self.tick -= 1;
         match self.state {
             Mark => true,
-            Intermark | Interletter => false,
+            Init | Intermark | Interletter => false,
         }
     }
 }
@@ -143,12 +149,17 @@ impl Symbol {
 
 #[entry]
 fn main() -> ! {
-    let mut display = Microbit::default().display;
+    let board = Microbit::default();
+
+    let mut rng = Rng::new_blocking(board.rng);
+    rng.set_bias_correction(true);
+
+    let mut display = board.display;
     display.set_brightness(Brightness::MAX);
 
     let mut symbols: [[Symbol; 5]; 5] = core::array::from_fn(|r| {
         core::array::from_fn(|c| {
-            Symbol::new(MESSAGE[r][c])
+            Symbol::new(&mut rng, MESSAGE[r][c])
         })
     });
 
