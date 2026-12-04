@@ -1,15 +1,13 @@
-# Morse ornament
-ChatGPT and Bart Massey
+# mb2-twinkle: Morse ornament
+Bart Massey and ChatGPT
 
-BBC micro:bit V2, Embassy, microbit-bsp 0.4.0.
+This code for the BBC micro:bit v2 causes each pixel of its 5×5 LED display to blink a single letter of a Morse Code Christmas message.
 
-```
-rustup target add thumbv7em-none-eabihf
-cargo build --release
-cargo run --release
-```
+## Acknowledgments
 
-Running requires probe-rs. This is an uncompiled classroom reference; verify the BSP Frame API and dependency features when building. The space after SNOW leaves the spare pixel dark.
+The Rust Embassy ecosystem made this code easy and fun.
+
+AI Acknowledgment: Codex wrote the async version of this code, for the most part. Bart Massey wrote the library and the sync code. Codex was used in testing and debugging.
 
 ## License
 
